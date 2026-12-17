@@ -1,0 +1,12 @@
+# dati e risultati: troppo grandi per il repo, si rigenerano
+data/
+risultati/
+*.csv
+*.keras
+
+__pycache__/
+*.egg-info/
+.venv/
+.ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/

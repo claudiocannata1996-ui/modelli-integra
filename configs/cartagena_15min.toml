@@ -1,0 +1,40 @@
+# Dataset NUTRICONTROL, Cartagena, aggregato a 15 minuti.
+# Differisce da cartagena_orario.toml solo nella sezione [preparazione].
+
+[sito]
+nome = "Cartagena"
+latitudine = 37.6
+longitudine = -0.98
+compartimenti = ["comp0", "comp1", "comp2"]
+
+[preparazione]
+passo = "15min"
+ffill_interne_min = 30       # Tair, UR, VPD valide al massimo 30 min dopo l'ultima lettura
+ffill_meteo_min = 180       # il meteo registra solo i cambi di valore
+ffill_attuatori_min = 180
+copertura_minima_min = 11    # minuti con Tair su 15, altrimenti l'intervallo e' scartato
+tair_valida = [-5.0, 60.0]   # gradi C
+
+[divisione]
+data_split = 2025-07-01
+addestramento = ["comp0", "comp1"]
+compartimento_test = "comp2"
+etichetta_test_temporale = "test temporale (lug 2025-mar 2026, comp0-1)"
+etichetta_test_compartimento = "comparto comp2 (mai visto)"
+
+[simulazione]                 # modello A
+ritardi_ore = [1, 2, 3]
+interpolazione_max_passi = 3  # a 15 min = 45 min
+
+[previsione]                  # modello B
+storia_ore = 24
+orizzonte_ore = 48
+data_esempio = 2025-08-10T00:00:00
+
+[scenari]                     # modello C
+ombreggiamento = [0.0, 0.20, 0.35, 0.50]
+periodo = [2025-06-01, 2025-10-01]
+escludi = [2025-10-01, 2025-11-01]   # anomalia ottobre 2025: Tair > 40 C con finestre aperte
+soglia_giorno_Wm2 = 20.0
+soglie_Tair = [30.0, 35.0]
+soglia_VPD = 1.2
