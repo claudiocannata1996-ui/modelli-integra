@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "integra"
+version = "0.1.0"
+description = "Progetto INTEGRA, LA 2.5: modelli microclimatici della serra sui dati NUTRICONTROL"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.0",
+    "pandas>=2.2",
+    "scikit-learn>=1.5",
+    "matplotlib>=3.9",
+]
+
+[project.optional-dependencies]
+# Solo per la rete LSTM del modello B: pesante, quindi facoltativa.
+lstm = ["keras>=3.5", "jax[cpu]>=0.4"]
+dev = ["pytest>=8", "ruff>=0.6"]
+notebook = ["jupyterlab"]
+
+[project.scripts]
+integra = "integra.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+# E/W stile, F errori, I ordine import, B bug comuni, UP sintassi moderna, SIM semplificazioni
+select = ["E", "W", "F", "I", "B", "UP", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
