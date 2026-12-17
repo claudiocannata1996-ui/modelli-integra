@@ -66,10 +66,14 @@ ruff check .     # stile
 
 La CI di GitHub esegue entrambi a ogni push e pull request.
 
-Il codice nasce dal refactoring degli script `prep_nutri*.py` e `models_nutri*.py` usati per il report. Su dati reali la tabella preparata (oraria e a 15 minuti) è identica bit a bit a quella degli script originali, e lo stesso vale per le metriche dei modelli A, B (persistenza e ridge) e C a passo orario.
+Il codice nasce dal refactoring degli script `prep_nutri*.py` e `models_nutri*.py` usati per il report. Rieseguito sui dati reali dà gli stessi risultati degli script originali:
+
+- tabella preparata, oraria e a 15 minuti: identica bit a bit;
+- metriche dei modelli A e C e di persistenza e ridge del modello B, orarie e a 15 minuti: identiche ai CSV del report;
+- LSTM oraria: stesse metriche e stesso numero di epoche (17). La LSTM a 15 minuti non è stata rieseguita per i tempi di calcolo.
 
 ## Limiti noti
 
 - L'interpolazione dei buchi è limitata a 3 passi: 3 ore a passo orario, 45 minuti a 15 minuti. È lasciata così per riprodurre i risultati del report.
 - Gli scenari C usano sempre il gradient boosting con vincolo di monotonia sulla radiazione. Il "modello migliore" del modello A è riportato in `config.json` solo come riferimento.
-- La LSTM dipende dalla versione di keras/jax: le sue metriche possono variare leggermente tra installazioni diverse.
+- La LSTM dipende dalla versione di keras/jax: con versioni diverse da quelle salvate in `config.json` le metriche possono variare leggermente.
