@@ -69,3 +69,14 @@ def test_prepare_removes_implausible_tair(prepared_raw):
 
 def test_raw_file_name(tmp_path):
     assert raw_file(tmp_path, "meteo").name == "Cartagena_meteo_raw.csv"
+
+
+def test_prepare_reports_missing_files(raw_dir, cfg):
+    raw_file(raw_dir, "comp1").unlink()
+    with pytest.raises(FileNotFoundError, match="Cartagena_comp1_raw.csv"):
+        prepare(raw_dir, cfg)
+
+
+def test_prepare_reports_missing_directory(tmp_path, cfg):
+    with pytest.raises(FileNotFoundError, match="non esiste"):
+        prepare(tmp_path / "non_ce", cfg)

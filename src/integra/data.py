@@ -105,9 +105,24 @@ def compartment_table(comp_raw: pd.DataFrame, cfg: Config) -> pd.DataFrame:
     return out
 
 
+def check_raw_dir(raw_dir: str | Path, cfg: Config) -> None:
+    """Controlla che in `raw_dir` ci siano tutti i file grezzi; se no, dice quali mancano."""
+    raw_dir = Path(raw_dir)
+    expected = [raw_file(raw_dir, name) for name in ["meteo", *cfg.sito.compartimenti]]
+    missing = [p.name for p in expected if not p.is_file()]
+    if missing:
+        found = sorted(p.name for p in raw_dir.iterdir()) if raw_dir.is_dir() else []
+        raise FileNotFoundError(
+            f"Mancano i file grezzi {missing} nella cartella {raw_dir.resolve()}. "
+            f"La cartella contiene: {found or 'nulla (o non esiste)'}. "
+            "Scarica i file NUTRICONTROL di Cartagena e copiali li', senza rinominarli."
+        )
+
+
 def prepare(raw_dir: str | Path, cfg: Config) -> pd.DataFrame:
     """Legge tutti i file grezzi di `raw_dir` e restituisce la tabella preparata (vedi docstring
     del modulo). E' la funzione dietro `integra prep`."""
+    check_raw_dir(raw_dir, cfg)
     weather = weather_table(load_raw(raw_file(raw_dir, "meteo")), cfg)
 
     tables = []
