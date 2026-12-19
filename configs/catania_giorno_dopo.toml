@@ -1,0 +1,52 @@
+# Previsione della temperatura interna del giorno dopo nella serra di Catania,
+# con i dati giornalieri SIAS della stazione piu' vicina al posto della previsione meteo.
+#
+# I campi con "DA COMPLETARE" vanno riempiti quando arrivano i dati della serra:
+# `integra giorno-dopo` si ferma e li elenca finche' ne resta qualcuno.
+
+[serra]
+nome = "Serra Catania"
+# Posizione: serve solo a `integra stazione-vicina` per scegliere la stazione SIAS.
+latitudine = "DA COMPLETARE"      # gradi decimali, per esempio 37.43
+longitudine = "DA COMPLETARE"     # gradi decimali, per esempio 15.05
+
+# File dei dati interni (CSV). Basta temperatura e umidita' relativa; la radiazione non serve.
+file = "DA COMPLETARE"            # per esempio "data/serra_catania.csv"
+separatore = ";"
+decimale = ","
+colonna_tempo = "DA COMPLETARE"   # nome della colonna con data e ora
+formato_tempo = ""                # vuoto = riconoscimento automatico; altrimenti es. "%d/%m/%Y %H:%M"
+colonna_Tair = "DA COMPLETARE"    # temperatura interna, gradi C
+colonna_UR = "DA COMPLETARE"      # umidita' relativa interna, %
+passo_min = "DA COMPLETARE"       # passo di registrazione in minuti (per esempio 15 o 60)
+copertura_minima = 0.8            # quota minima di letture in un giorno, altrimenti il giorno e' scartato
+tair_valida = [-5.0, 60.0]        # gradi C, fuori da qui la lettura e' scartata
+
+[sias]
+# CSV puntuali SIAS (Stazione;Grandezza;Data rilevazione;Ora rilevazione;Valore), per esempio
+# "Rend_LA 1.1 (75%)/Database_agro-energetico_LA1.1/Archivio dati/01_Dati SIAS_punt/Dati_puntali/CT.csv".
+# Attenzione: in quell'archivio la stazione Catania non ha il 2024 e i dati finiscono il 31/12/2025.
+file = "DA COMPLETARE"
+stazione = "DA COMPLETARE"        # nome come compare nella colonna Stazione, per esempio "Catania"
+# Variabili SIAS usate come ingressi. Nomi disponibili: Tmed, Tmax, Tmin, URmax, URmin,
+# Rad, Pioggia, Vento, ET0 (Tmax e Tmin solo per poche stazioni).
+variabili = ["Tmed", "URmax", "URmin", "Rad", "Pioggia", "Vento"]
+
+[periodo]
+# Periodo di riferimento dei dati della serra. Vuoto = tutto il periodo in comune con i SIAS.
+inizio = ""                       # per esempio "2025-03-01"
+fine = ""                         # per esempio "2025-10-31"
+
+[divisione]
+# Test sugli ultimi giorni, mai visti in addestramento.
+# data_split vuoto = l'ultima quota_test dei giorni disponibili.
+data_split = ""
+quota_test = 0.3
+
+[modello]
+# Grandezze giornaliere della serra da prevedere per il giorno dopo.
+# Disponibili: Tair_media, Tair_max, Tair_min, UR_media, UR_max, UR_min.
+obiettivi = ["Tair_media", "UR_media"]
+# Errore della previsione meteo simulato sul test: rumore gaussiano (deviazione standard)
+# aggiunto alla Tmed SIAS del giorno dopo. 0 = previsione perfetta.
+errore_previsione_Tmed_C = 1.5

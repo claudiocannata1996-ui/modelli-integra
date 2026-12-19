@@ -80,3 +80,30 @@ def shading_scenarios(result: ScenarioResult) -> plt.Figure:
     fig.colorbar(image, ax=axes[1])
     fig.tight_layout()
     return fig
+
+
+def next_day_forecast(result) -> plt.Figure:
+    """Previsione del giorno dopo sul periodo di test: misurato, persistenza e miglior modello
+    (con meteo perfetto), un pannello per obiettivo. `result` e' un `RisultatoGiornoDopo`."""
+    perfect = [c for c in result.metriche["meteo del giorno dopo"].unique() if "perfetta" in c][0]
+    targets = list(result.metriche["obiettivo"].unique())
+    fig, axes = plt.subplots(len(targets), 1, figsize=(9, 3.2 * len(targets)), squeeze=False)
+    for ax, target in zip(axes[:, 0], targets, strict=True):
+        m = result.metriche
+        m = m[(m.obiettivo == target) & (m["meteo del giorno dopo"] == perfect)]
+        best = m[~m.modello.str.startswith("Persistenza")].sort_values("MAE").iloc[0]
+        p = result.previsioni
+        p = p[(p.obiettivo == target) & (p["meteo del giorno dopo"] == perfect)]
+        obs = p[p.modello == best.modello]["misurato"]
+        ax.plot(obs.index, obs, "k", lw=1.5, label="misurato in serra")
+        pers = p[p.modello.str.startswith("Persistenza")]["previsto"]
+        ax.plot(pers.index, pers, color="0.6", lw=1, label="persistenza (domani come oggi)")
+        bp = p[p.modello == best.modello]["previsto"]
+        ax.plot(bp.index, bp, color="C0", lw=1.3, label=f"{best.modello} (MAE {best.MAE:.2f})")
+        unit = "°C" if target.startswith("Tair") else "%"
+        ax.set_ylabel(f"{target} ({unit})")
+        ax.grid(alpha=0.3)
+        ax.legend(fontsize=8)
+    fig.autofmt_xdate()
+    fig.tight_layout()
+    return fig
