@@ -79,6 +79,28 @@ class Scenari:
 
 
 @dataclass(frozen=True)
+class Serra:
+    """Dimensioni della serra. Le campate sono uguali e affiancate, con colmo lungo `lunghezza_m`;
+    un tetto piano (tipo canario) ha altezza_colmo_m uguale ad altezza_gronda_m."""
+
+    nome: str
+    campate: int
+    larghezza_campata_m: float
+    lunghezza_m: float
+    altezza_gronda_m: float
+    altezza_colmo_m: float
+    area_finestre_colmo_m2: float  # area di ventilazione a finestre tutte aperte
+    area_finestre_laterali_m2: float
+    u_copertura_Wm2K: float  # trasmittanza della copertura (PE circa 6, vetro circa 6,5)
+    trasmissivita_copertura: float  # frazione della radiazione globale che entra
+    coeff_ventilazione: float  # Cd*sqrt(Cw) delle finestre (Boulard e Baille: 0,1-0,25)
+
+    @property
+    def dislivello_m(self) -> float:
+        return self.altezza_colmo_m - self.altezza_gronda_m
+
+
+@dataclass(frozen=True)
 class Config:
     sito: Sito
     preparazione: Preparazione
@@ -87,6 +109,7 @@ class Config:
     previsione: Previsione
     scenari: Scenari
     percorso: Path
+    serra: Serra | None = None  # sezione [serra] facoltativa: i modelli A, B e C non la usano
 
 
 def _section(cls, raw: dict, name: str):
@@ -102,6 +125,20 @@ def _section(cls, raw: dict, name: str):
             f"Sezione [{name}]: campi mancanti {sorted(missing)}, campi sconosciuti {sorted(extra)}"
         )
     return cls(**values)
+
+
+def _validate_serra(s: Serra) -> None:
+    positive = ["campate", "larghezza_campata_m", "lunghezza_m", "altezza_gronda_m"]
+    positive += ["u_copertura_Wm2K", "coeff_ventilazione"]
+    for name in positive:
+        if getattr(s, name) <= 0:
+            raise ValueError(f"[serra] {name} deve essere positivo")
+    if s.altezza_colmo_m < s.altezza_gronda_m:
+        raise ValueError("[serra] altezza_colmo_m non puo' essere minore di altezza_gronda_m")
+    if s.area_finestre_colmo_m2 < 0 or s.area_finestre_laterali_m2 < 0:
+        raise ValueError("[serra] le aree delle finestre non possono essere negative")
+    if not 0 < s.trasmissivita_copertura <= 1:
+        raise ValueError("[serra] trasmissivita_copertura deve essere tra 0 e 1")
 
 
 def _validate(cfg: Config) -> None:
@@ -138,6 +175,19 @@ def load_config(path: str | Path) -> Config:
         previsione=_section(Previsione, raw, "previsione"),
         scenari=_section(Scenari, raw, "scenari"),
         percorso=path,
+        serra=_section(Serra, raw, "serra") if "serra" in raw else None,
     )
     _validate(cfg)
+    if cfg.serra is not None:
+        _validate_serra(cfg.serra)
     return cfg
+
+
+def load_serra(path: str | Path) -> Serra:
+    """Legge la sezione [serra] da un file TOML: un config completo o un file con la sola
+    geometria, come `configs/serre/vittoria.toml`."""
+    with Path(path).open("rb") as fh:
+        raw = tomllib.load(fh)
+    serra = _section(Serra, raw, "serra")
+    _validate_serra(serra)
+    return serra
