@@ -46,6 +46,7 @@ src/integra/
   evaluation.py           divisione dei dati e metriche
   plots.py                figure del report
   analysis.py             analisi dell'inerzia termica
+  giorno_dopo.py          serra di Catania: previsione del giorno dopo con il meteo SIAS
   cli.py                  comando `integra`, l'unico punto che legge e scrive file
 notebooks/pipeline.ipynb  lancio guidato della pipeline
 tests/                    test su dati sintetici
@@ -56,6 +57,40 @@ Tre regole tengono in ordine il codice:
 - **Parametri nei config, non nel codice.** Date di split, soglie, passo temporale e periodi degli scenari stanno in `configs/*.toml`. L'analisi oraria e quella a 15 minuti usano lo stesso codice e differiscono solo nella sezione `[preparazione]`.
 - **Le funzioni non toccano il disco.** Ricevono e restituiscono tabelle; solo `cli.py` legge e scrive file. Per questo si possono testare con dati sintetici.
 - **Dati di test mai visti.** Due test: gli stessi compartimenti dopo il 1/07/2025 (test temporale) e il compartimento comp2 per tutto il periodo. Le finestre di previsione vicine alla data di split sono escluse per evitare sovrapposizioni.
+
+## Serra di Catania: temperatura del giorno dopo con il meteo SIAS
+
+Una seconda analisi, separata dai modelli di Cartagena: prevedere la temperatura (e l'umidità) media interna di una serra a Catania per il giorno dopo, usando come "previsione meteo" i dati giornalieri SIAS della stazione più vicina. I dati interni della serra servono da verifica. È tutto in `src/integra/giorno_dopo.py` e nel config `configs/catania_giorno_dopo.toml`.
+
+**1. Completa il config.** I campi segnati `"DA COMPLETARE"` sono: file dei dati della serra e nomi delle colonne (tempo, temperatura, UR), passo di registrazione, posizione della serra, file SIAS e stazione. Il periodo di riferimento (`[periodo]`) è facoltativo: vuoto vuol dire tutto il periodo in comune. Finché manca un campo, il comando si ferma e dice quale.
+
+**2. Scegli la stazione SIAS** (dopo aver scritto latitudine e longitudine):
+
+```bash
+integra stazione-vicina --config configs/catania_giorno_dopo.toml --metadati "Metadati_stazioni_SIAS.csv"
+```
+
+**3. Lancia la previsione:**
+
+```bash
+integra giorno-dopo --config configs/catania_giorno_dopo.toml --out risultati/giorno_dopo
+```
+
+Cosa fa:
+
+- porta i dati della serra a valori giornalieri (media, massima e minima di Tair e UR), scartando i giorni con meno dell'80% delle letture;
+- per ogni giorno D+1 usa come ingressi il meteo SIAS del giorno D+1 (la "previsione"), quello del giorno D, la stagione e, in una seconda versione, il clima della serra del giorno D;
+- confronta ridge e gradient boosting con due riferimenti semplici: persistenza (domani come oggi) e meteo SIAS più lo scarto medio serra-esterno;
+- testa sugli ultimi giorni (30% per default, oppure da `data_split`), mai visti in addestramento;
+- ripete il test aggiungendo alla temperatura SIAS del giorno dopo un errore casuale (1,5 °C per default), per stimare quanto si perde con una previsione vera invece del dato misurato.
+
+Risultati: `metriche_giorno_dopo.csv` (MAE, RMSE, R2, bias), `previsioni_giorno_dopo.csv`, `tabella_giornaliera.csv`, `fig_previsione_giorno_dopo.png`.
+
+Da sapere:
+
+- i SIAS giornalieri dell'archivio LA 1.1 hanno la temperatura media ma, per quasi tutte le stazioni, non massima e minima: per prevedere i picchi o l'andamento orario servono i SIAS orari;
+- nell'archivio la stazione Catania non ha il 2024 e i dati finiscono il 31/12/2025: se i dati della serra sono più recenti vanno scaricati i SIAS di quel periodo;
+- il SIAS misurato è una previsione perfetta, quindi i risultati con errore zero sono un limite superiore.
 
 ## Verifica
 
