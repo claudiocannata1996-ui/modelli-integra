@@ -38,3 +38,18 @@ escludi = [2025-10-01, 2025-11-01]   # anomalia ottobre 2025: Tair > 40 C con fi
 soglia_giorno_Wm2 = 20.0
 soglie_Tair = [30.0, 35.0]
 soglia_VPD = 1.2
+
+[serra]                       # dimensioni della serra: usate da `integra serra` e `integra inerzia`
+# IPOTESI da confermare: il dataset NUTRICONTROL non pubblica le dimensioni della serra di
+# Cartagena (tipo canario, tetto quasi piano). Valori tipici delle serre del sud-est spagnolo.
+nome = "Cartagena"
+campate = 6
+larghezza_campata_m = 8.0
+lunghezza_m = 50.0
+altezza_gronda_m = 4.0
+altezza_colmo_m = 4.0         # tetto piano
+area_finestre_colmo_m2 = 240.0    # 10% del pavimento
+area_finestre_laterali_m2 = 150.0 # due lati lunghi, 1,5 m di altezza
+u_copertura_Wm2K = 6.0
+trasmissivita_copertura = 0.70
+coeff_ventilazione = 0.15
