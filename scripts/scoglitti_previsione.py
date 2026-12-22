@@ -22,7 +22,6 @@ import matplotlib.dates as md  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
-from openpyxl.styles import Alignment, Font, PatternFill  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import catania_8_9dic as c89  # noqa: E402
@@ -37,6 +36,9 @@ NOMI = {
     "B Persistenza (ultime 24 h ripetute)": "B persistenza",
     "B LSTM": "B LSTM",
 }
+MODELLO_EXCEL = (
+    Path(__file__).resolve().parents[1] / "templates" / "Previsione_Scoglitti_modello.xlsx"
+)
 COLORI = dict(zip(NOMI.values(), ["C0", "C1", "C2", "C3", "C4", "C5"], strict=True))
 
 
@@ -48,6 +50,53 @@ def leggi_misure(path) -> pd.DataFrame:
         {"Tair": t.to_numpy(), "Rhair": rh.to_numpy(), "VPD": (es * (1 - rh / 100)).to_numpy()},
         index=pd.DatetimeIndex(m.iloc[:, 0], name="time"),
     )
+
+
+def excel_standard(x: pd.DataFrame, note: list[str], o: pd.Timestamp, path: Path) -> None:
+    """Scrive la previsione nel formato Excel concordato (fogli Note, Previsione oraria,
+    Grafico Tair, Grafico UR, Errori modelli), partendo dal file modello: i grafici e le
+    formule degli errori restano quelli del modello e si aggiornano all'apertura."""
+    import openpyxl
+
+    vecchi = ("12-13/12", "12/12", "13/12")
+    g1, g2 = o.strftime("%d/%m"), (o + pd.Timedelta("1D")).strftime("%d/%m")
+    nuovi = (f"{o:%d}-{o + pd.Timedelta('1D'):%d}/{o:%m}", g1, g2)
+
+    def sostituisci(testo: str) -> str:
+        segnaposto = [f"@@{i}@@" for i in range(len(vecchi))]
+        for v, sp in zip(vecchi, segnaposto, strict=True):
+            testo = testo.replace(v, sp)
+        for sp, n in zip(segnaposto, nuovi, strict=True):
+            testo = testo.replace(sp, n)
+        return testo
+
+    wb = openpyxl.load_workbook(MODELLO_EXCEL)
+    ws = wb["Note"]
+    for r in range(2, ws.max_row + 1):
+        ws.cell(r, 1).value = None
+    for i, riga in enumerate(note, start=2):
+        ws.cell(i, 1).value = riga
+
+    ws = wb["Previsione oraria"]
+    intestazioni = [ws.cell(1, c).value for c in range(2, ws.max_column + 1)]
+    for r, (t, riga) in enumerate(x.iterrows(), start=2):
+        ws.cell(r, 1).value = t.to_pydatetime()
+        for c, nome in enumerate(intestazioni, start=2):
+            v = riga.get(nome, np.nan)
+            ws.cell(r, c).value = None if pd.isna(v) else float(v)
+
+    ws = wb["Errori modelli"]
+    for row in ws.iter_rows():
+        for cell in row:
+            if isinstance(cell.value, str) and not cell.value.startswith("="):
+                cell.value = sostituisci(cell.value)
+    for name in ("Grafico Tair", "Grafico UR"):
+        for ch in wb[name]._charts:
+            for par in ch.title.tx.rich.p:
+                for run in par.r or []:
+                    run.t = sostituisci(run.t)
+    wb.calculation.fullCalcOnLoad = True
+    wb.save(path)
 
 
 def main():
@@ -117,29 +166,7 @@ def main():
     errori = pd.DataFrame(righe).round(2)
 
     nome_file = f"Previsione_Scoglitti_{o:%d}-{o + pd.Timedelta('1D'):%d}dic"
-    with pd.ExcelWriter(out / f"{nome_file}.xlsx", engine="openpyxl") as w:
-        note.to_excel(w, sheet_name="Note", index=False)
-        x.to_excel(w, sheet_name="Previsione oraria")
-        if len(errori):
-            errori.to_excel(w, sheet_name="Errori", index=False)
-        w.sheets["Note"].column_dimensions["A"].width = 110
-        grigio = PatternFill("solid", fgColor="D9D9D9")
-        for name, ws in w.sheets.items():
-            if name == "Note":
-                continue
-            ws.freeze_panes = "B2"
-            for col in ws.columns:
-                ws.column_dimensions[col[0].column_letter].width = 15
-                if "misurat" in str(col[0].value):
-                    for cell in col:
-                        cell.fill = grigio
-            for cell in ws[1]:
-                cell.font = Font(bold=True)
-                cell.alignment = Alignment(wrap_text=True)
-        ws = w.sheets["Previsione oraria"]
-        ws.column_dimensions["A"].width = 17
-        for row in ws.iter_rows(min_row=2, max_col=1):
-            row[0].number_format = "dd/mm/yyyy hh:mm"
+    excel_standard(x, list(note["Note"]), o, out / f"{nome_file}.xlsx")
 
     storia = serra_h.loc[o - pd.Timedelta("48h") : o - pd.Timedelta("1h")]
     fig, ax = plt.subplots(2, 1, figsize=(15, 9.5), sharex=True)
