@@ -24,4 +24,4 @@ longitudine = 15.06
 # uno scatto in chiusura per ogni intervallo con Tair interna < soglia.
 soglia_C = 28.0
 scatti_laterali = 3               # 0 - 80 cm in 3 scatti
-scatti_colmo = 4                  # 0 - 50 cm con 3 posizioni intermedie
+scatti_colmo = 3                  # 0 - 50 cm in 3 scatti
