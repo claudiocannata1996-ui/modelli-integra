@@ -29,6 +29,18 @@ integra run  --config configs/cartagena_15min.toml --data data/nc_15min.csv --ou
 
 Per l'analisi a passo orario usa `configs/cartagena_orario.toml`. Con `--senza-lstm` il modello B si limita a persistenza e ridge e il tempo di calcolo scende molto. `integra inerzia` stampa l'analisi dei ritardi di risposta.
 
+### Dimensioni della serra e trasferimento a Vittoria
+
+I modelli A, B e C non usano le dimensioni della serra: sono addestrati su una sola serra e il volume, la copertura e le finestre sono costanti nei dati. Per portarli a un'altra serra la sezione `[serra]` dei config descrive la geometria (campate, lunghezza, altezze di gronda e di colmo, area delle finestre di colmo e laterali, trasmittanza e trasmissività della copertura, coefficiente di ventilazione). La geometria della serra di arrivo sta in un file a parte, come `configs/serre/vittoria.toml`.
+
+```bash
+integra serra --config configs/cartagena_15min.toml --destinazione configs/serre/vittoria.toml --apertura 50 --vento 2
+```
+
+stampa per le due serre volume, altezza media, rapporti copertura/pavimento e finestre/pavimento, ricambi d'aria, costante di tempo dell'aria e aumento di temperatura per 100 W/m², con il rapporto Vittoria/Cartagena. Stampa anche l'**apertura equivalente**: l'apertura delle finestre da dare al modello di Cartagena perché abbia gli stessi ricambi d'aria orari della serra di Vittoria. Con la sezione `[serra]` presente, `integra inerzia` aggiunge la costante di tempo attesa dalla geometria accanto ai ritardi misurati.
+
+Le dimensioni di Cartagena non sono pubblicate nel dataset e quelle in `configs/cartagena_*.toml` sono ipotesi; a Vittoria pianta e campate vengono dal progetto, altezze e finestre sono ipotesi. Vanno sostituite con i valori reali prima di usare i risultati. La costante di tempo considera solo l'aria (suolo e coltura la allungano): va letta come rapporto tra serre, non come valore assoluto.
+
 In alternativa usa il notebook [`notebooks/pipeline.ipynb`](notebooks/pipeline.ipynb), che esegue gli stessi passi e mostra tabelle e figure.
 
 Ogni cartella di risultati contiene le metriche (`A_*.csv`, `B_*.csv`, `C_*.csv`), le figure, la rete LSTM, una copia del config usato (`config_usato.toml`) e `config.json` con le versioni delle librerie.
@@ -37,6 +49,7 @@ Ogni cartella di risultati contiene le metriche (`A_*.csv`, `B_*.csv`, `C_*.csv`
 
 ```
 configs/                  parametri di ogni analisi: un file per risoluzione
+configs/serre/            geometria di altre serre (Vittoria)
 src/integra/
   config.py               legge e controlla i file di config
   data.py                 dati grezzi -> tabella a passo fisso
@@ -47,6 +60,7 @@ src/integra/
   plots.py                figure del report
   analysis.py             analisi dell'inerzia termica
   giorno_dopo.py          serra di Catania: previsione del giorno dopo con il meteo SIAS
+  serra.py                geometria della serra: volume, copertura, ventilazione, inerzia
   cli.py                  comando `integra`, l'unico punto che legge e scrive file
 notebooks/pipeline.ipynb  lancio guidato della pipeline
 tests/                    test su dati sintetici

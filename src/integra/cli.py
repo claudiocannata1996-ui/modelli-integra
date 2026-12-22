@@ -5,11 +5,12 @@
     integra inerzia --config CONFIG --data data/nc_15min.csv
     integra giorno-dopo     --config configs/catania_giorno_dopo.toml --out risultati/giorno_dopo
     integra stazione-vicina --config configs/catania_giorno_dopo.toml --metadati METADATI_SIAS
+    integra serra   --config CONFIG --destinazione configs/serre/vittoria.toml
 
 dove CONFIG e' per esempio configs/cartagena_15min.toml.
 
-Le stesse operazioni sono disponibili come funzioni (`run_prep`, `run_models`, `run_inertia`)
-per il notebook.
+Le stesse operazioni sono disponibili come funzioni (`run_prep`, `run_models`, `run_inertia`,
+`run_serra`) per il notebook.
 """
 
 from __future__ import annotations
@@ -26,8 +27,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from integra import analysis, giorno_dopo, models, plots
-from integra.config import Config, load_config
+from integra import analysis, giorno_dopo, models, plots, serra
+from integra.config import Config, load_config, load_serra
 from integra.data import coverage_summary, load_prepared, prepare
 from integra.features import build_features
 
@@ -111,6 +112,9 @@ def run_inertia(cfg: Config, data_csv: str | Path) -> dict[str, pd.DataFrame]:
             analysis.lag_correlation(comp_data, cfg)
         )
         results[f"{comp}_risposta"] = analysis.lag_response(comp_data, cfg)
+    if cfg.serra is not None:
+        # costante di tempo attesa dalla geometria, da confrontare con i ritardi misurati
+        results["serra"] = serra.riepilogo(cfg.serra).rename("valore").reset_index()
     return results
 
 
@@ -161,6 +165,27 @@ def run_next_day(
     return result
 
 
+def run_serra(
+    cfg: Config,
+    destinazione: str | Path | None = None,
+    apertura_pct: float = 50.0,
+    vento_ms: float = 2.0,
+) -> dict[str, pd.DataFrame]:
+    """Grandezze geometriche e termiche della serra del config e, se c'e' una destinazione,
+    il confronto tra le due e le aperture equivalenti da dare ai modelli."""
+    if cfg.serra is None:
+        raise SystemExit(f"Sezione [serra] mancante in {cfg.percorso}")
+    origine = cfg.serra
+    if destinazione is None:
+        table = serra.riepilogo(origine, apertura_pct, vento_ms).rename("valore").reset_index()
+        return {origine.nome: table}
+    dest = load_serra(destinazione)
+    return {
+        "confronto": serra.confronto(origine, dest, apertura_pct, vento_ms),
+        "aperture_equivalenti": serra.tabella_aperture(origine, dest),
+    }
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="integra", description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -180,13 +205,18 @@ def main(argv: list[str] | None = None) -> None:
     i.add_argument("--config", required=True)
     i.add_argument("--data", required=True)
 
-    g = sub.add_parser("giorno-dopo", help="serra: previsione del giorno dopo con meteo SIAS")
-    g.add_argument("--config", required=True, help="per esempio configs/catania_giorno_dopo.toml")
-    g.add_argument("--out", required=True, help="cartella dei risultati")
+    gd = sub.add_parser("giorno-dopo", help="serra: previsione del giorno dopo con meteo SIAS")
+    gd.add_argument("--config", required=True, help="per esempio configs/catania_giorno_dopo.toml")
+    gd.add_argument("--out", required=True, help="cartella dei risultati")
 
-    s = sub.add_parser("stazione-vicina", help="stazioni SIAS piu' vicine alla serra")
-    s.add_argument("--config", required=True, help="config con la posizione della serra")
-    s.add_argument("--metadati", required=True, help="Metadati_stazioni_SIAS.csv")
+    sv = sub.add_parser("stazione-vicina", help="stazioni SIAS piu' vicine alla serra")
+    sv.add_argument("--config", required=True, help="config con la posizione della serra")
+    sv.add_argument("--metadati", required=True, help="Metadati_stazioni_SIAS.csv")
+    g = sub.add_parser("serra", help="geometria della serra e confronto con un'altra serra")
+    g.add_argument("--config", required=True)
+    g.add_argument("--destinazione", help="TOML con la sezione [serra] della serra di arrivo")
+    g.add_argument("--apertura", type=float, default=50.0, help="apertura finestre (%%)")
+    g.add_argument("--vento", type=float, default=2.0, help="velocita' del vento (m/s)")
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
@@ -213,6 +243,11 @@ def main(argv: list[str] | None = None) -> None:
         run_models(cfg, args.data, args.out, use_lstm=not args.senza_lstm)
     elif args.command == "inerzia":
         for name, table in run_inertia(cfg, args.data).items():
+            print(f"\n== {name}\n{table.round(3).to_string(index=False)}")
+    elif args.command == "serra":
+        tables = run_serra(cfg, args.destinazione, args.apertura, args.vento)
+        print(f"Apertura {args.apertura:g}%, vento {args.vento:g} m/s")
+        for name, table in tables.items():
             print(f"\n== {name}\n{table.round(3).to_string(index=False)}")
 
 

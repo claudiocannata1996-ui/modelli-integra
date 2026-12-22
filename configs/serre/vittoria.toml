@@ -1,0 +1,18 @@
+# Serra INTEGRA di Vittoria: tre campate da 9 m con colmo N-S, 27 x 28,8 m.
+# Pianta e campate dal progetto (vedi report LA 2.5); altezze e finestre sono IPOTESI da
+# sostituire con i dati del progetto esecutivo.
+#
+#   integra serra --config configs/cartagena_15min.toml --destinazione configs/serre/vittoria.toml
+
+[serra]
+nome = "Vittoria"
+campate = 3
+larghezza_campata_m = 9.0
+lunghezza_m = 28.8
+altezza_gronda_m = 4.0            # ipotesi
+altezza_colmo_m = 5.5             # ipotesi (asse dei tracker a circa 5,8 m nello studio delle ombre)
+area_finestre_colmo_m2 = 86.4     # ipotesi: una finestra di colmo da 1 m per campata
+area_finestre_laterali_m2 = 86.4  # ipotesi: due finestre laterali da 1,5 m sui lati lunghi
+u_copertura_Wm2K = 6.0            # film PE
+trasmissivita_copertura = 0.70
+coeff_ventilazione = 0.15
