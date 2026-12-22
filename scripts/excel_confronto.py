@@ -114,7 +114,7 @@ def main(cartella, uscita, nota_meteo):
         ch = LineChart()
         ch.title = f"{NOMI[var]}: misurato e previsto, 8-9/12/2026"
         ch.y_axis.title = UNITA[var]
-        ch.height, ch.width = 11, 26
+        ch.height, ch.width = 14, 26
         ch.add_data(Reference(ws, min_col=2, max_col=2 + k, min_row=1, max_row=n + 1),
                     titles_from_data=True)  # fmt: skip
         ch.set_categories(Reference(ws, min_col=1, min_row=2, max_row=n + 1))
@@ -122,6 +122,7 @@ def main(cartella, uscita, nota_meteo):
         ch.series[0].graphicalProperties.line.solidFill = "000000"
         ch.x_axis.number_format = "dd/mm hh"
         ch.x_axis.delete = ch.y_axis.delete = False
+        ch.legend.position = "b"
         ws.add_chart(ch, f"A{r + 5}")
 
     ws = wb.create_sheet("Metriche")

@@ -261,7 +261,8 @@ def valuta(previsioni: dict[str, pd.DataFrame], misurato: pd.DataFrame) -> pd.Da
 
 
 def figura(previsioni, misurato, storia, out: Path):
-    fig, axes = plt.subplots(2, 2, figsize=(13, 7.5), sharex=True)
+    """Previsto e misurato, modello A a sinistra e B a destra; legende sotto i grafici."""
+    fig, axes = plt.subplots(2, 2, figsize=(13, 9), sharex=True)
     gruppi = {
         "Modello A": [k for k in previsioni if k.startswith("A ")],
         "Modello B": [k for k in previsioni if k.startswith("B ")],
@@ -278,10 +279,12 @@ def figura(previsioni, misurato, storia, out: Path):
             ax.grid(alpha=0.3)
             if i == 0:
                 ax.set_title(gname)
-            ax.legend(fontsize=7, ncol=1)
+        handles, labels = axes[0, j].get_legend_handles_labels()
+        axes[1, j].legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, -0.22),
+                          ncol=2, fontsize=8, frameon=False)  # fmt: skip
     fig.autofmt_xdate()
     fig.tight_layout()
-    fig.savefig(out, dpi=150)
+    fig.savefig(out, dpi=150, bbox_inches="tight")
     plt.close(fig)
 
 

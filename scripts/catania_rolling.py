@@ -188,7 +188,7 @@ def main():
     (out / "info.json").write_text(json.dumps(info, indent=1))
 
     # figura: MAE per partenza, Tair, orizzonte 1-24 e 25-48
-    fig, axes = plt.subplots(2, 2, figsize=(13, 7), sharex=True)
+    fig, axes = plt.subplots(2, 2, figsize=(13, 8), sharex=True)
     for i, var in enumerate(VARS):
         for j, oriz in enumerate(["1-24 h", "25-48 h"]):
             ax = axes[i, j]
@@ -198,10 +198,11 @@ def main():
             ax.set_title(f"{var}, orizzonte {oriz}")
             ax.set_ylabel("MAE (°C)" if var == "Tair" else "MAE (%)")
             ax.grid(alpha=0.3)
-    axes[0, 0].legend(fontsize=7)
+    handles, labels = axes[0, 0].get_legend_handles_labels()
     fig.autofmt_xdate()
-    fig.tight_layout()
-    fig.savefig(out / "fig_MAE_per_partenza.png", dpi=150)
+    fig.tight_layout(rect=(0, 0.1, 1, 1))
+    fig.legend(handles, labels, loc="lower center", ncol=3, fontsize=8, frameon=False)
+    fig.savefig(out / "fig_MAE_per_partenza.png", dpi=150, bbox_inches="tight")
     plt.close(fig)
     pd.set_option("display.width", 200)
     print(agg.round(2).to_string(index=False))
