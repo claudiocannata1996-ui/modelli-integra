@@ -13,6 +13,11 @@ solo a calcolare gli errori, dopo la previsione.
 
 Uso:
     python scripts/catania_8_9dic.py SERRA.xlsx METEO.xlsx CARTELLA_USCITA [--senza-lstm]
+        [--previsione PREVIOUS_RUNS.csv]
+
+Con --previsione, il meteo dell'8-9/12 e' quello previsto 24 ore prima (8/12) e 48 ore prima
+(9/12) dalla Previous Runs API di Open-Meteo: e' una vera previsione a 24 e 48 ore. Senza, si usa
+l'Historical Forecast, che unisce le corse piu' recenti ed e' quindi ottimistico a 48 ore.
 """
 
 from __future__ import annotations
@@ -103,20 +108,48 @@ def serra_oraria(d10: pd.DataFrame) -> pd.DataFrame:
 
 
 def leggi_meteo(path) -> pd.DataFrame:
-    """Meteo orario Open-Meteo, riportato sugli intervalli orari della serra (hh:00-hh:59).
-
-    Temperatura, umidita' e vento sono istantanei a hh:00: per l'intervallo si usa la media tra
-    hh:00 e hh+1:00. Radiazione e pioggia sono riferite all'ora precedente: il valore etichettato
-    hh+1:00 descrive l'intervallo hh:00-hh:59."""
+    """Meteo orario Open-Meteo Historical Forecast (Excel), sugli intervalli orari della serra."""
     m = pd.read_excel(path)
     m.index = pd.DatetimeIndex(pd.to_datetime(m.iloc[:, 0]), name="time")
     m = m.iloc[:, 1:]
     m.columns = ["Tout", "Rhout", "ET0", "VPDout", "Iglob", "Rain", "Windsp"]
+    return allinea_meteo(m)
+
+
+def leggi_previsione(path) -> pd.DataFrame:
+    """Previsioni Open-Meteo Previous Runs (CSV): per l'8/12 la previsione emessa 24 ore prima
+    (previous_day1), dal 9/12 quella emessa 48 ore prima (previous_day2)."""
+    raw = pd.read_csv(path, skiprows=3)
+    raw.index = pd.DatetimeIndex(pd.to_datetime(raw.iloc[:, 0]), name="time")
+    names = {
+        "temperature_2m": "Tout",
+        "relative_humidity_2m": "Rhout",
+        "shortwave_radiation": "Iglob",
+        "precipitation": "Rain",
+        "wind_speed_10m": "Windsp",
+    }
+    out = pd.DataFrame(index=raw.index)
+    day2 = raw.index >= GIORNI_TEST[0] + pd.Timedelta("1D")
+    for key, name in names.items():
+        c1 = [c for c in raw.columns if c.startswith(f"{key}_previous_day1")][0]
+        c2 = [c for c in raw.columns if c.startswith(f"{key}_previous_day2")][0]
+        out[name] = np.where(day2, raw[c2], raw[c1])
+    return allinea_meteo(out)
+
+
+def allinea_meteo(m: pd.DataFrame) -> pd.DataFrame:
+    """Riporta il meteo orario sugli intervalli orari della serra (hh:00-hh:59).
+
+    Temperatura, umidita' e vento sono istantanei a hh:00: per l'intervallo si usa la media tra
+    hh:00 e hh+1:00. Radiazione e pioggia sono riferite all'ora precedente: il valore etichettato
+    hh+1:00 descrive l'intervallo hh:00-hh:59."""
+    m = m.copy()
     m["Windsp"] = m["Windsp"] / 3.6  # km/h -> m/s
-    inst = ["Tout", "Rhout", "VPDout", "Windsp"]
+    inst = [c for c in ["Tout", "Rhout", "VPDout", "Windsp"] if c in m]
     out = (m[inst] + m[inst].shift(-1)) / 2
     for c in ["Iglob", "Rain", "ET0"]:
-        out[c] = m[c].shift(-1)
+        if c in m:
+            out[c] = m[c].shift(-1)
     out["AbsHumOut"] = absolute_humidity(out["Tout"], out["Rhout"])
     return out
 
@@ -258,6 +291,10 @@ def main():
     ap.add_argument("meteo")
     ap.add_argument("out")
     ap.add_argument("--senza-lstm", action="store_true")
+    ap.add_argument(
+        "--previsione",
+        help="CSV Open-Meteo Previous Runs: meteo dell'8-9/12 emesso 24 e 48 ore prima",
+    )
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -271,6 +308,12 @@ def main():
     d10["Window"] = finestre_da_regola(d10["Tair"], gestione, serra)
     serra_h = serra_oraria(d10)
     meteo = leggi_meteo(args.meteo)
+    if args.previsione:
+        prev = leggi_previsione(args.previsione)
+        sel = (prev.index >= GIORNI_TEST[0]) & (prev.index < GIORNI_TEST[1])
+        cols = [c for c in prev.columns if c in meteo.columns]
+        meteo.loc[prev.index[sel], cols] = prev.loc[sel, cols]
+        meteo.loc[prev.index[sel], ["ET0", "VPDout"]] = np.nan
 
     data = serra_h.join(meteo, how="outer")
     data = data[(data.index >= serra_h.index.min() - pd.Timedelta("3h"))
