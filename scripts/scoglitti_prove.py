@@ -38,12 +38,17 @@ FINESTRE = {"tutto lo storico": None, "ultimi 45 giorni": 45, "ultimi 30 giorni"
 MEZZA_VITA_GIORNI = 30.0
 
 
+def _media_oraria(s: pd.Series) -> pd.Series:
+    """Variabili istantanee a hh:00 -> media dell'intervallo hh:00-hh+1:00 (come allinea_meteo)."""
+    return (s + s.shift(-1)) / 2
+
+
 def meteo_storico(path, extra: bool) -> pd.DataFrame:
     raw = rol.leggi_csv_openmeteo(path)
     m = rol.storico(path)
     if extra:
         for k, v in EXTRA_METEO.items():
-            m[v] = raw[rol.colonna(raw, k)].reindex(m.index)
+            m[v] = _media_oraria(raw[rol.colonna(raw, k)]).reindex(m.index)
     return m
 
 
@@ -52,11 +57,15 @@ def meteo_previsto(raw: pd.DataFrame, origine: pd.Timestamp, extra: bool) -> pd.
     if extra:
         giorno2 = raw.index >= origine + pd.Timedelta("1D")
         for k, v in EXTRA_METEO.items():
-            m[v] = np.where(
-                giorno2,
-                raw[rol.colonna(raw, k, "_previous_day2")],
-                raw[rol.colonna(raw, k, "_previous_day1")],
+            s = pd.Series(
+                np.where(
+                    giorno2,
+                    raw[rol.colonna(raw, k, "_previous_day2")],
+                    raw[rol.colonna(raw, k, "_previous_day1")],
+                ),
+                index=raw.index,
             )
+            m[v] = _media_oraria(s).reindex(m.index)
     return m
 
 
