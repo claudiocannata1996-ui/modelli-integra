@@ -28,6 +28,8 @@ import catania_8_9dic as c89  # noqa: E402
 import catania_rolling as rol  # noqa: E402
 import scoglitti_rolling as sr  # noqa: E402
 
+from integra import models  # noqa: E402
+
 NOMI = {
     "B Regressione lineare (ridge)": "B ridge",
     "A Gradient boosting": "A gradient boosting",
@@ -39,6 +41,7 @@ NOMI = {
 MODELLO_EXCEL = (
     Path(__file__).resolve().parents[1] / "templates" / "Previsione_Scoglitti_modello.xlsx"
 )
+GIORNI_RIDGE_A = 30
 COLORI = dict(zip(NOMI.values(), ["C0", "C1", "C2", "C3", "C4", "C5"], strict=True))
 
 
@@ -125,6 +128,21 @@ def main():
     if res is None:
         sys.exit("dati insufficienti per questa partenza")
     prev, n, _ = res
+    # ridge A addestrata sugli ultimi 30 giorni (prove di miglioramento, dicembre 2026)
+    import scoglitti_prove as pr
+
+    train, futuro = pr.prepara(serra_h, meteo_h, raw, o, False)
+    tr30 = train[train.index >= o - pd.Timedelta(days=GIORNI_RIDGE_A)].dropna(
+        subset=c89.EXT + c89.TARGETS
+    )
+    ridge = models.SIMULATION_MODELS["Regressione lineare (ridge)"]
+    prev["A Regressione lineare (ridge)"] = pd.DataFrame(
+        {
+            t: ridge().fit(tr30[c89.EXT], tr30[t]).predict(futuro[c89.EXT])
+            for t in ("Tair", "Rhair")
+        },
+        index=futuro.index,
+    )
     fut = rol.previsto(raw, o).loc[o : o + pd.Timedelta("47h")]
 
     x = pd.DataFrame(index=fut.index)
@@ -143,7 +161,8 @@ def main():
     note = pd.DataFrame({"Note": [
         f"Previsione di Tair e UR nella serra di Scoglitti per il {g1} e {g2}, tutti i modelli.",
         f"Storico: dati della serra dal 25/09 al {ultima:%d/%m %H:%M} ({n} ore complete per A).",
-        "Modello A: solo meteo previsto. Modello B: ultime 24 ore misurate + meteo previsto.",
+        "Modello A: solo meteo previsto (ridge A addestrata sugli ultimi 30 giorni). "
+        "Modello B: ultime 24 ore misurate + meteo previsto.",
         f"Meteo: Open-Meteo Previous Runs, emesso 24 h prima per il {g1}, 48 h prima per il {g2}.",
         "Ora = inizio dell'intervallo orario.",
     ]})  # fmt: skip
