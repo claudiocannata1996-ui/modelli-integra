@@ -2,10 +2,16 @@
 
 Lo storico e' il file Excel della serra piu' eventuali CSV orari di misure successive
 (colonne: Data e ora, Tair (°C), UR (%)), aggiunti man mano che arrivano. Se per i giorni
-previsti c'e' gia' un CSV di misure, il grafico e l'Excel riportano anche il confronto.
+previsti ci sono gia' le misure, il grafico e l'Excel riportano anche il confronto.
+
+Con --export si aggiungono gli export completi del sensore (testo separato da tabulazioni, con la
+radiazione). La radiazione interna prevista e' la radiazione esterna prevista per la
+trasmissivita' di quell'ora del giorno, calcolata sulle misure degli ultimi 30 giorni: nelle prove
+di scoglitti_radiazione.py nessun modello la batte in modo chiaro.
 
     python scripts/scoglitti_previsione.py SERRA.xlsx STORICO.csv PREVIOUS_RUNS.csv OUT/ \
-        --origine 2026-12-14 --misure misurato_12-13.12.csv [--confronto misurato_14-15.12.csv]
+        --origine 2026-12-14 --misure misurato_12-13.12.csv [--confronto misurato_14-15.12.csv] \
+        [--export Dati_registrati_11.12-21.12.csv]
 """
 
 from __future__ import annotations
@@ -42,6 +48,8 @@ MODELLO_EXCEL = (
     Path(__file__).resolve().parents[1] / "templates" / "Previsione_Scoglitti_modello.xlsx"
 )
 GIORNI_RIDGE_A = 30
+GIORNI_TRASMISSIVITA = 30
+MESI = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"]
 COLORI = dict(zip(NOMI.values(), ["C0", "C1", "C2", "C3", "C4", "C5"], strict=True))
 
 
@@ -57,8 +65,8 @@ def leggi_misure(path) -> pd.DataFrame:
 
 def excel_standard(x: pd.DataFrame, note: list[str], o: pd.Timestamp, path: Path) -> None:
     """Scrive la previsione nel formato Excel concordato (fogli Note, Previsione oraria,
-    Grafico Tair, Grafico UR, Errori modelli), partendo dal file modello: i grafici e le
-    formule degli errori restano quelli del modello e si aggiornano all'apertura."""
+    Grafico Tair, Grafico UR, Grafico Radiazione, Errori modelli), partendo dal file modello:
+    i grafici e le formule degli errori restano quelli del modello e si aggiornano all'apertura."""
     import openpyxl
 
     vecchi = ("12-13/12", "12/12", "13/12")
@@ -93,13 +101,23 @@ def excel_standard(x: pd.DataFrame, note: list[str], o: pd.Timestamp, path: Path
         for cell in row:
             if isinstance(cell.value, str) and not cell.value.startswith("="):
                 cell.value = sostituisci(cell.value)
-    for name in ("Grafico Tair", "Grafico UR"):
+    for name in ("Grafico Tair", "Grafico UR", "Grafico Radiazione"):
         for ch in wb[name]._charts:
             for par in ch.title.tx.rich.p:
                 for run in par.r or []:
                     run.t = sostituisci(run.t)
     wb.calculation.fullCalcOnLoad = True
     wb.save(path)
+
+
+def trasmissivita_per_ora(serra_h: pd.DataFrame, meteo_h: pd.DataFrame, o: pd.Timestamp):
+    """Radiazione interna / esterna per ogni ora del giorno, sulle misure dei giorni prima di `o`.
+    None se nel periodo non c'e' radiazione misurata."""
+    import scoglitti_radiazione as rad
+
+    d = serra_h[["Iint"]].join(meteo_h["Iglob"]).dropna()
+    d = d[(d.index >= o - pd.Timedelta(days=GIORNI_TRASMISSIVITA)) & (d.index < o)]
+    return rad.trasmissivita(d)[1] if d["Iglob"].sum() > 0 else None
 
 
 def main():
@@ -111,6 +129,7 @@ def main():
     ap.add_argument("--origine", required=True)
     ap.add_argument("--misure", nargs="*", default=[])
     ap.add_argument("--confronto")
+    ap.add_argument("--export", nargs="*", default=[], help="export completi del sensore")
     args = ap.parse_args()
     os.environ.setdefault("KERAS_BACKEND", "jax")
     out = Path(args.out)
@@ -118,7 +137,13 @@ def main():
     o = pd.Timestamp(args.origine)
     g1, g2 = o.strftime("%d/%m"), (o + pd.Timedelta("1D")).strftime("%d/%m")
 
-    serra_h = c89.serra_oraria(sr.leggi_serra(args.serra))
+    import scoglitti_radiazione as rad
+
+    d10 = sr.leggi_serra(args.serra)
+    for f in args.export:
+        e = rad.leggi_misure(f)
+        d10 = pd.concat([d10[d10.index < e.index[0]], e])
+    serra_h = rad.orarie(d10)
     for f in args.misure:
         serra_h = serra_h.combine_first(leggi_misure(f))
     serra_h = serra_h.asfreq("1h")
@@ -146,7 +171,11 @@ def main():
     fut = rol.previsto(raw, o).loc[o : o + pd.Timedelta("47h")]
 
     x = pd.DataFrame(index=fut.index)
-    mis = leggi_misure(args.confronto).reindex(fut.index) if args.confronto else None
+    mis = serra_h.reindex(fut.index)
+    if args.confronto:
+        mis = leggi_misure(args.confronto).reindex(fut.index).combine_first(mis)
+    if mis["Tair"].isna().all():
+        mis = None
     for v, u, lab in [("Tair", "°C", "Tair"), ("Rhair", "%", "UR")]:
         x[f"{lab} misurata ({u})"] = np.nan if mis is None else mis[v]
         for k, nome in NOMI.items():
@@ -154,16 +183,24 @@ def main():
                 x[f"{lab} {nome} ({u})"] = prev[k][v].round(1)
     x["T esterna prevista (°C)"] = fut["Tout"].round(1)
     x["UR esterna prevista (%)"] = fut["Rhout"].round(0)
-    x["Radiazione prevista (W/m²)"] = fut["Iglob"].round(0)
+    x["Radiazione esterna prevista (W/m²)"] = fut["Iglob"].round(0)
+    tau = trasmissivita_per_ora(serra_h, meteo_h, o)
+    x["Radiazione interna misurata (W/m²)"] = np.nan if mis is None else mis["Iint"].round(0)
+    x["Radiazione interna prevista (W/m²)"] = (
+        np.nan if tau is None else (fut["Iglob"] * tau.reindex(fut.index.hour).to_numpy()).round(0)
+    )
     x.index.name = "Data e ora"
 
-    ultima = serra_h["Tair"].last_valid_index()
+    ultima = serra_h.loc[serra_h.index < o, "Tair"].last_valid_index()
     note = pd.DataFrame({"Note": [
-        f"Previsione di Tair e UR nella serra di Scoglitti per il {g1} e {g2}, tutti i modelli.",
+        f"Previsione di Tair, UR e radiazione interna nella serra di Scoglitti per il {g1} e {g2}, "
+        "tutti i modelli.",
         f"Storico: dati della serra dal 25/09 al {ultima:%d/%m %H:%M} ({n} ore complete per A).",
         "Modello A: solo meteo previsto (ridge A addestrata sugli ultimi 30 giorni). "
         "Modello B: ultime 24 ore misurate + meteo previsto.",
         f"Meteo: Open-Meteo Previous Runs, emesso 24 h prima per il {g1}, 48 h prima per il {g2}.",
+        "Radiazione interna: radiazione esterna prevista × trasmissività di quell'ora del giorno, "
+        f"calcolata sulle misure degli ultimi {GIORNI_TRASMISSIVITA} giorni.",
         "Ora = inizio dell'intervallo orario.",
     ]})  # fmt: skip
     righe = []
@@ -184,13 +221,17 @@ def main():
                                   "errore_sulla_minima": p.min() - m.min()})  # fmt: skip
     errori = pd.DataFrame(righe).round(2)
 
-    nome_file = f"Previsione_Scoglitti_{o:%d}-{o + pd.Timedelta('1D'):%d}dic"
+    nome_file = f"Previsione_Scoglitti_{o:%d}-{o + pd.Timedelta('1D'):%d}{MESI[o.month - 1]}"
     excel_standard(x, list(note["Note"]), o, out / f"{nome_file}.xlsx")
 
     storia = serra_h.loc[o - pd.Timedelta("48h") : o - pd.Timedelta("1h")]
-    fig, ax = plt.subplots(2, 1, figsize=(15, 9.5), sharex=True)
+    fig, ax = plt.subplots(3, 1, figsize=(15, 13.5), sharex=True)
     for i, (v, lab, u, titolo) in enumerate(
-        [("Tair", "Tair", "°C", "Temperatura interna"), ("Rhair", "UR", "%", "Umidità relativa")]
+        [
+            ("Tair", "Tair", "°C", "Temperatura interna"),
+            ("Rhair", "UR", "%", "Umidità relativa"),
+            ("Iint", "Radiazione", "W/m²", "Radiazione"),
+        ]
     ):
         misurato = storia[v] if mis is None else pd.concat([storia[v], mis[v]])
         ax[i].plot(misurato.index, misurato.to_numpy(), color="k", lw=2.6, label="misurato")
@@ -199,6 +240,12 @@ def main():
             if col in x:
                 ax[i].plot(x.index, x[col], color=COLORI[nome], lw=1.3, marker="o", ms=2.5,
                            label=nome)  # fmt: skip
+        if v == "Iint":
+            for tipo, stile in [("interna", dict(color="C1", lw=1.8, marker="o", ms=2.5)),
+                                ("esterna", dict(color="0.5", ls=":", lw=1.2))]:  # fmt: skip
+                ax[i].plot(x.index, x[f"Radiazione {tipo} prevista (W/m²)"],
+                           label=f"{tipo} prevista", **stile)  # fmt: skip
+            ax[i].legend(loc="upper left", frameon=False, fontsize=10)
         if v == "Tair":
             ax[i].plot(x.index, x["T esterna prevista (°C)"], color="0.5", ls=":", lw=1.2,
                        label="T esterna prevista")  # fmt: skip
@@ -211,16 +258,27 @@ def main():
         ax[i].grid(which="major", alpha=0.4)
         ax[i].grid(which="minor", alpha=0.1)
     ax[0].set_title(f"Serra di Scoglitti: previsione del {g1} e {g2} (prima della linea: storico)")
-    ax[1].tick_params(axis="x", labelbottom=True)
+    for a in ax[1:]:
+        a.tick_params(axis="x", labelbottom=True)
     h, lab = ax[0].get_legend_handles_labels()
-    fig.tight_layout(rect=(0, 0.07, 1, 1))
+    fig.tight_layout(rect=(0, 0.05, 1, 1))
     fig.legend(h, lab, loc="lower center", ncol=4, frameon=False, fontsize=10)
     fig.savefig(out / f"fig_{nome_file}.png", dpi=160, bbox_inches="tight")
     print(f"ore addestramento A: {n}, ultimo dato serra: {ultima}")
     d = x.groupby(x.index.date)
     print(d[[c for c in x.columns if c.startswith("Tair")]].agg(["min", "max"]).T.round(1))
     print(d[[c for c in x.columns if c.startswith("UR")]].mean().T.round(0))
-    print(d[["T esterna prevista (°C)", "Radiazione prevista (W/m²)"]].agg(["min", "max"]).T)
+    print(
+        d[
+            [
+                "T esterna prevista (°C)",
+                "Radiazione esterna prevista (W/m²)",
+                "Radiazione interna prevista (W/m²)",
+            ]
+        ]
+        .agg(["min", "max"])
+        .T
+    )
     if len(errori):
         print(errori.to_string())
 
