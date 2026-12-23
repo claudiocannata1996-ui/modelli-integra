@@ -63,6 +63,23 @@ def test_make_windows_empty():
     assert len(w) == 0 and w.X.shape == (0, 72, 8)
 
 
+def test_forecasters_accept_a_third_target():
+    series = _series(24 * 12)
+    hour = series.index.hour.to_numpy()
+    series["Iglob"] = np.clip(np.sin((hour - 6) / 12 * np.pi), 0, None) * 500
+    series["Iint"] = 0.6 * series["Iglob"]
+    targets = [*models.FORECAST_TARGETS, "Iint"]
+    w = models.make_windows(series, 24, 48, 1, pd.Timedelta("1h"), targets)
+    assert w.X.shape[2] == 9 and w.n_targets == 3
+    pred = models.RidgeForecaster(24).fit(w).predict(w)
+    assert pred.shape == w.Y.shape
+    assert np.abs(pred[..., 2] - w.Y[..., 2]).mean() < 5
+    # i valori futuri delle variabili da prevedere non entrano fra gli ingressi
+    hidden = models.Windows(w.X.copy(), w.Y, w.persistence, w.origins)
+    hidden.X[:, 24:, :3] = -999
+    assert np.array_equal(models.RidgeForecaster(24).fit(w).predict(hidden), pred)
+
+
 def test_forecast_windows_do_not_overlap_the_split(features, cfg):
     windows = models.forecast_windows(features, cfg)
     train = windows["train"]
