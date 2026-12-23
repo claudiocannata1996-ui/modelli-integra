@@ -70,3 +70,38 @@ def sun_position(t_utc, lat: float, lon: float) -> tuple[np.ndarray, np.ndarray]
         + 180
     )
     return 90 - np.degrees(zenith), azimuth % 360
+
+
+def latlon_to_utm(lat, lon, zone: int = 33) -> tuple[np.ndarray, np.ndarray]:
+    """Coordinate UTM WGS84 (est, nord in metri) da latitudine e longitudine in gradi decimali,
+    emisfero nord. Formule di Snyder (1987), errore sotto il metro vicino al meridiano centrale.
+    La Sicilia sta nel fuso 33 (meridiano centrale 15 gradi E), come i metadati SIAS."""
+    a, f, k0 = 6378137.0, 1 / 298.257223563, 0.9996
+    e2 = f * (2 - f)
+    ep2 = e2 / (1 - e2)
+    phi = np.radians(np.asarray(lat, dtype=float))
+    dlam = np.radians(np.asarray(lon, dtype=float) - (6 * zone - 183))
+    n = a / np.sqrt(1 - e2 * np.sin(phi) ** 2)
+    t = np.tan(phi) ** 2
+    c = ep2 * np.cos(phi) ** 2
+    aa = np.cos(phi) * dlam
+    m = a * (
+        (1 - e2 / 4 - 3 * e2**2 / 64 - 5 * e2**3 / 256) * phi
+        - (3 * e2 / 8 + 3 * e2**2 / 32 + 45 * e2**3 / 1024) * np.sin(2 * phi)
+        + (15 * e2**2 / 256 + 45 * e2**3 / 1024) * np.sin(4 * phi)
+        - (35 * e2**3 / 3072) * np.sin(6 * phi)
+    )
+    east = 500000 + k0 * n * (
+        aa + (1 - t + c) * aa**3 / 6 + (5 - 18 * t + t**2 + 72 * c - 58 * ep2) * aa**5 / 120
+    )
+    north = k0 * (
+        m
+        + n
+        * np.tan(phi)
+        * (
+            aa**2 / 2
+            + (5 - t + 9 * c + 4 * c**2) * aa**4 / 24
+            + (61 - 58 * t + t**2 + 600 * c - 330 * ep2) * aa**6 / 720
+        )
+    )
+    return east, north

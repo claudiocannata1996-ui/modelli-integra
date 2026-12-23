@@ -3,6 +3,8 @@
     integra prep    --config CONFIG --raw data/raw --out data/nc_15min.csv
     integra run     --config CONFIG --data data/nc_15min.csv --out risultati/15min
     integra inerzia --config CONFIG --data data/nc_15min.csv
+    integra giorno-dopo     --config configs/catania_giorno_dopo.toml --out risultati/giorno_dopo
+    integra stazione-vicina --config configs/catania_giorno_dopo.toml --metadati METADATI_SIAS
     integra serra   --config CONFIG --destinazione configs/serre/vittoria.toml
 
 dove CONFIG e' per esempio configs/cartagena_15min.toml.
@@ -25,7 +27,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from integra import analysis, models, plots, serra
+from integra import analysis, giorno_dopo, models, plots, serra
 from integra.config import Config, load_config, load_serra
 from integra.data import coverage_summary, load_prepared, prepare
 from integra.features import build_features
@@ -116,6 +118,53 @@ def run_inertia(cfg: Config, data_csv: str | Path) -> dict[str, pd.DataFrame]:
     return results
 
 
+def _read_text_csv(path: str | Path, sep: str) -> pd.DataFrame:
+    """CSV letto come testo, in UTF-8 o, se non va, in Latin-1 (i file SIAS sono in Latin-1)."""
+    try:
+        return pd.read_csv(path, sep=sep, dtype=str, encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        return pd.read_csv(path, sep=sep, dtype=str, encoding="latin-1")
+
+
+def _check_complete(cfg: giorno_dopo.ConfigGiornoDopo, per_eseguire: bool = True) -> None:
+    todo = cfg.da_completare(per_eseguire)
+    if todo:
+        raise SystemExit(
+            f'Nel config {cfg.percorso} mancano ancora questi campi ("DA COMPLETARE"):\n  '
+            + "\n  ".join(todo)
+        )
+
+
+def run_next_day(
+    cfg: giorno_dopo.ConfigGiornoDopo, out_dir: str | Path
+) -> giorno_dopo.RisultatoGiornoDopo:
+    """Previsione del giorno dopo: legge i dati della serra e i SIAS indicati nel config e scrive
+    in `out_dir` metriche, previsioni, la tabella giornaliera e la figura."""
+    _check_complete(cfg)
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    shutil.copy(cfg.percorso, out / "config_usato.toml")
+
+    serra = giorno_dopo.serra_daily(_read_text_csv(cfg.serra.file, cfg.serra.separatore), cfg.serra)
+    sias = giorno_dopo.sias_daily(_read_text_csv(cfg.sias.file, ";"), cfg.sias.stazione)
+    tab = giorno_dopo.build_table(serra, sias, cfg)
+    tab.data.to_csv(out / "tabella_giornaliera.csv")
+    result = giorno_dopo.forecast_next_day(tab, cfg)
+    result.metriche.to_csv(out / "metriche_giorno_dopo.csv", index=False)
+    result.previsioni.to_csv(out / "previsioni_giorno_dopo.csv")
+    _save_figure(plots.next_day_forecast(result), out / "fig_previsione_giorno_dopo.png")
+    summary = {
+        "stazione_SIAS": cfg.sias.stazione,
+        "giorni_serra_validi": int(serra[cfg.modello.obiettivi].notna().any(axis=1).sum()),
+        "inizio_test": str(result.split.date()),
+        "giorni_addestramento": result.giorni_addestramento,
+        "versioni": _versions(),
+    }
+    (out / "config.json").write_text(json.dumps(summary, indent=1))
+    log.info("Risultati in %s", out)
+    return result
+
+
 def run_serra(
     cfg: Config,
     destinazione: str | Path | None = None,
@@ -156,6 +205,13 @@ def main(argv: list[str] | None = None) -> None:
     i.add_argument("--config", required=True)
     i.add_argument("--data", required=True)
 
+    gd = sub.add_parser("giorno-dopo", help="serra: previsione del giorno dopo con meteo SIAS")
+    gd.add_argument("--config", required=True, help="per esempio configs/catania_giorno_dopo.toml")
+    gd.add_argument("--out", required=True, help="cartella dei risultati")
+
+    sv = sub.add_parser("stazione-vicina", help="stazioni SIAS piu' vicine alla serra")
+    sv.add_argument("--config", required=True, help="config con la posizione della serra")
+    sv.add_argument("--metadati", required=True, help="Metadati_stazioni_SIAS.csv")
     g = sub.add_parser("serra", help="geometria della serra e confronto con un'altra serra")
     g.add_argument("--config", required=True)
     g.add_argument("--destinazione", help="TOML con la sezione [serra] della serra di arrivo")
@@ -164,6 +220,21 @@ def main(argv: list[str] | None = None) -> None:
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+
+    if args.command == "giorno-dopo":
+        result = run_next_day(giorno_dopo.load_config_giorno_dopo(args.config), args.out)
+        print(result.metriche.round(3).to_string(index=False))
+        return
+    if args.command == "stazione-vicina":
+        gcfg = giorno_dopo.load_config_giorno_dopo(args.config)
+        missing = [f for f in gcfg.da_completare(per_eseguire=False) if f.endswith("itudine")]
+        if missing:
+            raise SystemExit(f"Completa nel config: {', '.join(missing)}")
+        meta = _read_text_csv(args.metadati, ";")
+        table = giorno_dopo.nearest_stations(meta, gcfg.serra.latitudine, gcfg.serra.longitudine)
+        print(table.to_string(index=False))
+        return
+
     cfg = load_config(args.config)
 
     if args.command == "prep":

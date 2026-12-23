@@ -1,0 +1,27 @@
+# Serra sperimentale UniCT di Passo Martino (Catania): tre campate, 27 x 30 m,
+# colmo orientato circa ONO-ESE (da Google Earth), copertura in plastica rigida.
+# Altezze e trasmittanza sono IPOTESI da sostituire con i dati reali.
+
+[serra]
+nome = "Catania Passo Martino"
+campate = 3
+larghezza_campata_m = 9.0
+lunghezza_m = 30.0
+altezza_gronda_m = 4.0            # ipotesi
+altezza_colmo_m = 5.5             # ipotesi
+area_finestre_colmo_m2 = 45.0     # 3 colmi a fungo x 30 m x apertura massima 0,50 m
+area_finestre_laterali_m2 = 48.0  # 2 lati lunghi x 30 m x apertura massima 0,80 m
+u_copertura_Wm2K = 5.0            # ipotesi per plastica rigida
+trasmissivita_copertura = 0.70
+coeff_ventilazione = 0.15
+
+[sito]
+latitudine = 37.41
+longitudine = 15.06
+
+[gestione_aperture]
+# Uno scatto in apertura per ogni intervallo di 10 minuti con Tair interna > soglia,
+# uno scatto in chiusura per ogni intervallo con Tair interna < soglia.
+soglia_C = 28.0
+scatti_laterali = 3               # 0 - 80 cm in 3 scatti
+scatti_colmo = 3                  # 0 - 50 cm in 3 scatti
