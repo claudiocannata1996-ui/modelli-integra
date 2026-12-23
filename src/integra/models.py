@@ -94,9 +94,9 @@ LSTM = "LSTM"
 @dataclass
 class Windows:
     """Finestre di previsione. Con P passi di storia e H passi di orizzonte:
-    X (n, P+H, 2+n_exo): Tair, Rhair e variabili esterne, storia + futuro;
-    Y (n, H, 2): Tair e Rhair da prevedere;
-    persistence (n, H, 2): previsione di riferimento, le ultime 24 h ripetute;
+    X (n, P+H, n_target+n_exo): variabili da prevedere e variabili esterne, storia + futuro;
+    Y (n, H, n_target): variabili da prevedere (di norma Tair e Rhair);
+    persistence (n, H, n_target): previsione di riferimento, le ultime 24 h ripetute;
     origins (n,): istante del primo passo previsto."""
 
     X: np.ndarray
@@ -106,6 +106,10 @@ class Windows:
 
     def __len__(self) -> int:
         return len(self.X)
+
+    @property
+    def n_targets(self) -> int:
+        return self.Y.shape[2]
 
     def select(self, mask) -> Windows:
         mask = np.asarray(mask, dtype=bool)
@@ -122,19 +126,28 @@ class Windows:
 
 
 def make_windows(
-    series: pd.DataFrame, past: int, future: int, stride: int, step: pd.Timedelta
+    series: pd.DataFrame,
+    past: int,
+    future: int,
+    stride: int,
+    step: pd.Timedelta,
+    targets: list[str] | None = None,
 ) -> Windows:
     """Taglia le finestre (storia di `past` passi + orizzonte di `future` passi) da una serie
     di un solo compartimento, con un'origine ogni `stride` passi.
 
+    `targets` sono le variabili da prevedere (se omesse, `FORECAST_TARGETS`): i modelli B
+    ricavano dalle finestre quante sono, quindi se ne possono aggiungere altre, per esempio
+    la radiazione interna.
     Si scartano le finestre con dati mancanti o con salti nell'indice temporale."""
     steps_per_day = int(pd.Timedelta("1D") / step)
     if future % steps_per_day:
         raise ValueError("L'orizzonte deve essere un numero intero di giorni")
-    values = series[FORECAST_TARGETS + FORECAST_EXOGENOUS].to_numpy()
+    targets = FORECAST_TARGETS if targets is None else targets
+    values = series[targets + FORECAST_EXOGENOUS].to_numpy()
     index = series.index
     expected_span = step * (past + future - 1)
-    n_vars, n_targets = values.shape[1], len(FORECAST_TARGETS)
+    n_vars, n_targets = values.shape[1], len(targets)
 
     X, Y, P, origins = [], [], [], []
     for i in range(past, len(values) - future + 1, stride):
@@ -166,9 +179,8 @@ class RidgeForecaster:
         self.model: Pipeline = make_pipeline(StandardScaler(), Ridge(alpha))
 
     def _inputs(self, w: Windows) -> np.ndarray:
-        n_targets = len(FORECAST_TARGETS)
         history = w.X[:, : self.past, :].reshape(len(w), -1)
-        future_exo = w.X[:, self.past :, n_targets:].reshape(len(w), -1)
+        future_exo = w.X[:, self.past :, w.n_targets :].reshape(len(w), -1)
         return np.hstack([history, future_exo])
 
     def fit(self, w: Windows) -> RidgeForecaster:
@@ -182,8 +194,8 @@ class RidgeForecaster:
 class LstmForecaster:
     """LSTM a due strati che prevede lo scarto rispetto alla persistenza.
 
-    Ingresso: la finestra standardizzata, con Tair e Rhair futuri azzerati (non noti) e una
-    colonna che vale 1 nella storia e 0 nel futuro."""
+    Ingresso: la finestra standardizzata, con le variabili da prevedere azzerate nel futuro
+    (non note) e una colonna che vale 1 nella storia e 0 nel futuro."""
 
     def __init__(self, past: int, epochs: int = 60, batch_size: int = 64, patience: int = 8):
         self.past, self.epochs, self.batch_size, self.patience = past, epochs, batch_size, patience
@@ -192,7 +204,7 @@ class LstmForecaster:
 
     def _sequence(self, w: Windows) -> np.ndarray:
         z = (w.X - self.x_mean) / self.x_std
-        z[:, self.past :, : len(FORECAST_TARGETS)] = 0
+        z[:, self.past :, : w.n_targets] = 0
         is_history = np.zeros(z.shape[:2] + (1,))
         is_history[:, : self.past] = 1
         return np.concatenate([z, is_history], axis=2).astype("float32")
@@ -203,7 +215,7 @@ class LstmForecaster:
 
         flat = w.X.reshape(-1, w.X.shape[2])
         self.x_mean, self.x_std = flat.mean(0), flat.std(0) + 1e-6
-        residual = (w.Y - w.persistence).reshape(-1, len(FORECAST_TARGETS))
+        residual = (w.Y - w.persistence).reshape(-1, w.n_targets)
         self.y_mean, self.y_std = residual.mean(0), residual.std(0)
 
         keras.utils.set_random_seed(SEED)
@@ -213,8 +225,8 @@ class LstmForecaster:
                 keras.Input((w.X.shape[1], w.X.shape[2] + 1)),
                 keras.layers.LSTM(64, return_sequences=True),
                 keras.layers.LSTM(32),
-                keras.layers.Dense(horizon * len(FORECAST_TARGETS)),
-                keras.layers.Reshape((horizon, len(FORECAST_TARGETS))),
+                keras.layers.Dense(horizon * w.n_targets),
+                keras.layers.Reshape((horizon, w.n_targets)),
             ]
         )
         self.model.compile("adam", "mse")
